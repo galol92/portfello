@@ -71,7 +71,7 @@ export async function refresh(db){
   try{
    if(sym==='XAU'){const[g]=await get('https://api.nbp.pl/api/cenyzlota/?format=json');set(sym,g.cena*(a.unit==='oz'?OZ:1))}
    else if(a.yahoo){const q=(await get('./quotes.json?t='+Date.now()))[a.yahoo];if(!q)throw 0;
-    if(a.cls==='Metale')set(sym,q.price*s.s.fx.USD/(a.unit==='g'?OZ:1));else if(q.cur===a.cur)set(sym,q.price);else err.push(sym+' (waluta '+q.cur+')')}
+    if(a.cls==='Metale')set(sym,q.price*s.s.fx.USD/(a.unit==='g'?OZ:1));else if(q.cur===a.cur){Object.assign(a.hist,q.hist);set(sym,q.price)}else err.push(sym+' (waluta '+q.cur+')')}
   }catch{err.push(sym)}}
  return{db:s,err}}
 
