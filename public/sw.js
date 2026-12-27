@@ -1,4 +1,4 @@
-const C='portfel-v1';
+const C='portfel-v2';
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.add('./')));self.skipWaiting()});
 self.addEventListener('activate',e=>e.waitUntil(clients.claim()));
 // sieć najpierw, cache gdy offline; kursów z API nie buforujemy

@@ -1,80 +1,94 @@
 import{useEffect,useMemo,useState}from'react';
-import{ResponsiveContainer as R,LineChart,Line,XAxis,YAxis,Tooltip,Legend,PieChart,Pie,Cell}from'recharts';
+import{ResponsiveContainer as R,LineChart,Line,XAxis,YAxis,Tooltip,CartesianGrid,PieChart,Pie,Cell}from'recharts';
 import{demo,series,snapshot,refresh,today,add,fx,TERM}from'./logic';
-const ACC=['IKE','IKZE','OKI','Maklerskie'],CLS=['Akcje/ETF','Obligacje','Gotówka','Fundusze','Krypto','Metale'];
-const COL=['#178a72','#d89b2b','#7a8ca3','#8b5fbf','#e0603a','#3b7dd8'];
-const zl=n=>n.toLocaleString('pl-PL',{style:'currency',currency:'PLN',maximumFractionDigits:0}),pc=n=>(n*100).toFixed(2)+'%';
-const TYPES={BUY:'Kupno',SELL:'Sprzedaż',DEPOSIT:'Wpłata gotówki',DIVIDEND:'Dywidenda/odsetki',REDEEM:'Wykup obligacji'};
-const load=()=>{try{return JSON.parse(localStorage.portfel)}catch{return demo()}};
-const In=({l,...p})=><label>{l}<input {...p}/></label>;
-const Sel=({l,o,...p})=><label>{l}<select {...p}>{Object.entries(o).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>;
-const obj=a=>Object.fromEntries(a.map(x=>[x,x]));
+const ALL='Wszystkie portfele',TYPES=['Otwarty','OKI','IKZE','IKE','Inny'],CLS=['Akcje/ETF','Obligacje','Fundusze','Krypto','Metale'];
+const OPS={BUY:'Kupno',SELL:'Sprzedaż',DEPOSIT:'Wpłata',DIVIDEND:'Dywidenda',REDEEM:'Wykup obligacji'};
+const COL=['var(--acc)','var(--up)','var(--warn)','var(--down)','#4cc9f0','#888'];
+const num=(n,d=2)=>n.toLocaleString('pl-PL',{minimumFractionDigits:d,maximumFractionDigits:d});
+const zl=n=>num(n)+' zł',pc=n=>(n>0?'+':'')+num(n*100)+'%';
+function init(){let d;try{d=JSON.parse(localStorage.portfel)}catch{}d=d||demo();
+ if(!d.ports)d.ports=[...new Set(['IKE','IKZE','Maklerskie',...d.tx.map(t=>t.acc)])].map(n=>({name:n,type:TYPES.includes(n)?n:'Otwarty',created:today()}));
+ d.s.limits={...demo().s.limits,...d.s.limits};d.theme=d.theme||'neon';return d}
+const F=({l,children})=><label>{l}{children}</label>;
+const Sel=({l,o,...p})=><F l={l}><select {...p}>{(Array.isArray(o)?o.map(x=>[x,x]):Object.entries(o)).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></F>;
+const In=({l,...p})=><F l={l}><input {...p}/></F>;
+const Seg=({o,v,set})=><nav className="seg">{Object.entries(o).map(([k,n])=><button type="button" key={k} aria-pressed={k===String(v)} onClick={()=>set(k)}>{n}</button>)}</nav>;
+const ICON={home:'M4 11l8-7 8 7v9H4z',add:'M12 5v14M5 12h14',str:'M6 20v-7M12 20V5M18 20v-10',more:'M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1',chart:'M4 19h16M5 15l4-5 4 3 6-8',set:'M4 7h16M4 17h16M9 4v6M15 14v6'};
+const Ico=({k,label,page,go})=><button className="ico" aria-label={label} aria-current={page===k?'page':undefined} onClick={()=>go(k)}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d={ICON[k]}/></svg></button>;
 
 export default function App(){
- const[db,setDb]=useState(load),[acc,setAcc]=useState('Wszystko'),[days,setDays]=useState(365),[from,setFrom]=useState(''),[to,setTo]=useState(''),
-  [mode,setMode]=useState('nom'),[pie,setPie]=useState('cls'),[msg,setMsg]=useState('Dane przykładowe. Ustawienia → Wyczyść, aby zacząć.');
- useEffect(()=>{try{localStorage.portfel=JSON.stringify(db)}catch{setMsg('Nie udało się zapisać danych.')}},[db]);
- const tx=useMemo(()=>db.tx.filter(t=>acc==='Wszystko'||t.acc===acc).sort((a,b)=>a.date.localeCompare(b.date)),[db,acc]);
- const all=useMemo(()=>series(db,tx),[db,tx]),now=snapshot(db,tx,today()),last=all.at(-1)||{v:0,line:0};
+ const[db,setDb]=useState(init),[page,go]=useState('home'),[port,setPort]=useState(ALL),[msg,setMsg]=useState(''),[mode,setMode]=useState('tx'),
+  [days,setDays]=useState(365),[infl,setInfl]=useState(true),[op,setOp]=useState('BUY');
+ useEffect(()=>{try{localStorage.portfel=JSON.stringify(db)}catch{setMsg('Nie udało się zapisać danych.')}document.documentElement.dataset.theme=db.theme},[db]);
+ async function reload(){setMsg('Odświeżam dane…');try{const r=await refresh(db);setDb(cur=>({...cur,s:r.db.s,assets:{...r.db.assets,...Object.fromEntries(Object.entries(cur.assets).filter(([k])=>!r.db.assets[k]))}}));setMsg(r.err.length?'Bez aktualizacji: '+r.err.join(', '):'Dane odświeżone.')}catch{setMsg('Brak połączenia, pokazuję zapisane dane.')}}
+ useEffect(()=>{reload()},[]);
+ const tx=useMemo(()=>db.tx.filter(t=>port===ALL||t.acc===port).sort((a,b)=>a.date.localeCompare(b.date)),[db,port]);
+ const all=useMemo(()=>series(db,tx),[db,tx]),now=snapshot(db,tx,today()),last=all.at(-1)||{v:0,line:0,twr:1},prev=all.at(-2)||last;
  const paid=tx.filter(t=>t.type==='DEPOSIT').reduce((s,t)=>s+t.qty*fx(db.s,t.cur),0);
- const cut=from||add(today(),-days),win=all.filter(x=>x.d>=cut&&(!to||x.d<=to)),a=win[0],z=win.at(-1);
- const data=win.map(x=>mode==='pct'?{d:x.d,Portfel:(x.twr/a.twr-1)*100,Inflacja:(x.I/a.I-1)*100}
-  :mode==='real'?{d:x.d,'Wartość realna':x.v*z.I/x.I,'Wpłaty realne':x.line*z.I/x.I}:{d:x.d,Portfel:x.v,'Siła nabywcza wpłat':x.line});
- const nom=a?z.twr/a.twr-1:0,inf=a?z.I/a.I-1:0;
- const parts={};now.items.forEach(i=>{const k=i[pie];parts[k]=(parts[k]||0)+i.v});
- const year=today().slice(0,4),lim=db.s.limits[year]||{};
- const dep=k=>db.tx.filter(t=>t.acc===k&&t.type==='DEPOSIT'&&t.date.startsWith(year)).reduce((s,t)=>s+t.qty*fx(db.s,t.cur),0);
- const oki=snapshot(db,db.tx.filter(t=>t.acc==='OKI'),today()),sav=oki.items.filter(i=>i.cls==='Gotówka'||i.cls==='Obligacje').reduce((s,i)=>s+i.v,0);
- const exempt=Math.min(db.s.oki.total,oki.v-sav+Math.min(sav,db.s.oki.save)),okiTax=Math.max(0,oki.v-exempt)*db.s.oki.rate/100;
- const belka=Math.max(0,snapshot(db,db.tx.filter(t=>t.acc==='Maklerskie'),today()).v-db.tx.filter(t=>t.acc==='Maklerskie'&&t.type==='DEPOSIT').reduce((s,t)=>s+t.qty*fx(db.s,t.cur),0))*.19;
- const cpiKey=Object.keys(db.s.cpi).sort().pop(),rr=db.s.cpi[cpiKey];
- const setS=(p)=>setDb({...db,s:{...db.s,...p}});
+ const win=all.filter(x=>x.d>=add(today(),-days));
+ const used=(type,year)=>db.tx.filter(t=>t.type==='DEPOSIT'&&t.date.startsWith(year)&&db.ports.find(p=>p.name===t.acc)?.type===type).reduce((s,t)=>s+t.qty*fx(db.s,t.cur),0);
+ const names=db.ports.map(p=>p.name),year=today().slice(0,4);
+ const picker=<Sel l="Portfel" o={[ALL,...names]} value={port} onChange={e=>setPort(e.target.value)}/>;
 
- function submit(e){e.preventDefault();const f=Object.fromEntries(new FormData(e.target)),cash=f.type==='DEPOSIT'||f.type==='DIVIDEND';
-  const sym=cash?null:f.sym.trim().toUpperCase().replace(/^GPW:(\w+)/,'$1.WA');
-  if(!cash&&!sym)return setMsg('Podaj kod aktywa.');
+ function addPort(e){e.preventDefault();const f=Object.fromEntries(new FormData(e.target)),name=f.name.trim();
+  if(!name||name===ALL||names.includes(name))return setMsg('Podaj inną nazwę portfela.');
+  setDb({...db,ports:[...db.ports,{name,type:f.type,created:f.created}]});setMsg('Utworzono portfel '+name+'.');e.target.reset()}
+ function addTx(e){e.preventDefault();const f=Object.fromEntries(new FormData(e.target)),cash=op==='DEPOSIT'||op==='DIVIDEND',p=db.ports.find(x=>x.name===f.acc);
+  const sym=cash?null:f.sym.trim().toUpperCase().replace(/^GPW:(\w+)/,'$1.WA'),qty=+f.qty,price=cash?1:+f.price,fee=+f.fee||0;
+  if(!(qty>0)||!(price>0)||(!cash&&!sym))return setMsg('Uzupełnij kod, ilość i cenę.');
+  const base={acc:f.acc,date:f.date,cur:f.cur},rows=[];
+  if(op==='BUY'&&f.fund)rows.push({...base,id:Date.now()-1,type:'DEPOSIT',sym:null,qty:qty*price+fee,price:1,fee:0});
+  const dep=(op==='DEPOSIT'?qty:rows[0]?.qty||0)*fx(db.s,f.cur),y=f.date.slice(0,4),lim=db.s.limits[y]?.[p.type];
+  if(dep&&(p.type==='IKE'||p.type==='IKZE')){
+   if(!lim)return setMsg(`Brak limitu ${p.type} na ${y}. Dodaj go w ustawieniach.`);
+   const left=lim-used(p.type,y);if(dep>left+.005)return setMsg(`Przekroczony limit ${p.type} ${y}. Zostało ${zl(Math.max(0,left))}.`)}
   const assets={...db.assets};
-  if(sym&&!assets[sym]){const bondT=TERM[sym.slice(0,3)];assets[sym]={cls:bondT?'Obligacje':f.cls,cur:f.cur,price:bondT?100:+f.price,hist:{},r1:+f.r1,margin:+f.margin,unit:f.unit,yahoo:f.cls==='Akcje/ETF'&&!bondT?sym:undefined}}
-  setDb({...db,assets,tx:[...db.tx,{id:Date.now(),type:f.type,acc:f.acc,date:f.date,sym,qty:+f.qty,price:+f.price,fee:+f.fee,cur:f.cur}]});setMsg('Dodano transakcję.');e.target.reset()}
- const backup=()=>{const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));l.download='portfel-'+today()+'.json';l.click()};
- const restore=async e=>{try{const j=JSON.parse(await e.target.files[0].text());if(!j.tx||!j.s)throw 0;setDb(j);setMsg('Przywrócono kopię.')}catch{setMsg('To nie jest kopia tej aplikacji.')}};
- const Btn=({v,c,set,children})=><button className={v===c?'on':''} onClick={()=>set(v)}>{children}</button>;
+  if(sym){const a=assets[sym],bond=TERM[sym.slice(0,3)];
+   if(a&&a.cur!==f.cur)return setMsg(`${sym} jest notowany w ${a.cur}.`);
+   if(!a)assets[sym]={cls:bond?'Obligacje':f.cls,cur:f.cur,price:bond?100:price,hist:{},r1:+f.r1,margin:+f.margin,unit:'oz',yahoo:!bond&&f.cls==='Akcje/ETF'?sym:undefined}}
+  setDb({...db,assets,tx:[...db.tx,...rows,{...base,id:Date.now(),type:op,sym,qty,price,fee}]});
+  setMsg(p.type==='OKI'&&snapshot(db,db.tx.filter(t=>t.acc===f.acc),today()).v+dep>db.s.oki.total?'Zapisano. Uwaga: OKI ponad progiem zwolnienia.':'Zapisano transakcję.');e.target.reset()}
+ const backup=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));a.download=`portfel-${today()}.json`;a.click()};
+ const restore=async e=>{try{const j=JSON.parse(await e.target.files[0].text());if(!j.tx||!j.s||!j.assets)throw 0;localStorage.portfel=JSON.stringify(j);setDb(init());setMsg('Przywrócono kopię.')}catch{setMsg('To nie jest kopia tej aplikacji.')}};
 
+ const byCur={};now.items.forEach(i=>byCur[i.cur]=(byCur[i.cur]||0)+i.v);
+ const byCls={};now.items.forEach(i=>byCls[i.cls]=(byCls[i.cls]||0)+i.v);
+ const title={home:'Pulpit',add:'Dodaj',str:'Struktura',more:'Więcej',chart:'Wykres',set:'Ustawienia'}[page];
  return<main>
-  <header><h1>Portfel</h1><button onClick={async()=>{setMsg('Pobieram…');const r=await refresh(db);setDb(r.db);setMsg(r.err.length?'Bez aktualizacji: '+r.err.join(', '):'Kursy odświeżone.')}}>Odśwież kursy</button></header>
+  <header><h1>{title}</h1><div><Ico k="chart" label="Wykres" page={page} go={go}/><Ico k="set" label="Ustawienia" page={page} go={go}/></div></header>
   <p role="status">{msg}</p>
-  <nav>{['Wszystko',...ACC].map(x=><Btn key={x} v={x} c={acc} set={setAcc}>{x}</Btn>)}</nav>
-  <section className="hero"><span>Wartość portfela</span><b>{zl(last.v)}</b>
-   <span>Zysk nominalny {zl(last.v-paid)} ({pc(paid?last.v/paid-1:0)})</span>
-   <span>Zysk realny {zl(last.v-last.line)} ({pc(last.line?last.v/last.line-1:0)})</span>
-   <span>Inflacja {rr}% r/r, {((Math.pow(1+rr/100,1/365)-1)*100).toFixed(4)}% dziennie</span></section>
-  <section><nav>{[7,14,30,60,90,180,365,730].map((n,i)=><button key={n} className={!from&&days===n?'on':''} onClick={()=>{setDays(n);setFrom('');setTo('')}}>{['1T','2T','1M','2M','3M','6M','12M','24M'][i]}</button>)}</nav>
-   <div className="row"><In l="Ostatnie dni" type="number" min="1" value={days} onChange={e=>{setDays(+e.target.value);setFrom('')}}/><In l="Od" type="date" value={from} onChange={e=>setFrom(e.target.value)}/><In l="Do" type="date" value={to} onChange={e=>setTo(e.target.value)}/></div>
-   <nav>{[['nom','Nominalnie'],['real','Realnie'],['pct','% vs inflacja']].map(([v,l])=><Btn key={v} v={v} c={mode} set={setMode}>{l}</Btn>)}</nav>
-   <R height={260}><LineChart data={data}><XAxis dataKey="d" minTickGap={40}/><YAxis width={48} domain={['auto','auto']} tickFormatter={v=>mode==='pct'?v.toFixed(0)+'%':Math.round(v/1000)+'k'}/><Tooltip formatter={v=>mode==='pct'?v.toFixed(2)+'%':zl(v)} contentStyle={{background:'var(--card)'}}/><Legend/>
-    {data[0]&&Object.keys(data[0]).slice(1).map((k,i)=><Line key={k} dataKey={k} stroke={COL[i]} dot={false} strokeWidth={2}/>)}</LineChart></R>
-   <p>W okresie: nominalnie {pc(nom)}, inflacja {pc(inf)}, realnie {pc((1+nom)/(1+inf)-1)}</p></section>
-  <section><h2>Alokacja</h2><nav>{[['cls','Klasy'],['cur','Waluty'],['acc','Konta']].map(([v,l])=><Btn key={v} v={v} c={pie} set={setPie}>{l}</Btn>)}</nav>
-   <R height={240}><PieChart><Pie data={Object.entries(parts).filter(p=>p[1]>0).map(([name,value])=>({name,value}))} dataKey="value" innerRadius={55} outerRadius={85}>{CLS.map((c,i)=><Cell key={c} fill={COL[i]}/>)}</Pie><Tooltip formatter={zl}/><Legend/></PieChart></R></section>
-  <section><h2>Limity i podatki {year}</h2>
-   {['IKE','IKZE'].map(k=><label key={k}>{k}: {zl(dep(k))} z {zl(lim[k]||0)}<progress value={dep(k)} max={lim[k]||1}/></label>)}
-   <label>OKI, wartość zwolniona: {zl(Math.max(0,exempt))} z {zl(db.s.oki.total)}<progress value={exempt} max={db.s.oki.total}/></label>
-   <p>Ulga IKZE ok. {zl(Math.min(dep('IKZE'),lim.IKZE||0)*db.s.bracket/100)}. Podatek od aktywów OKI ok. {zl(okiTax)} rocznie (od 2027, wg bieżącej wartości). Podatek Belki od zysku na koncie maklerskim ok. {zl(belka)}.</p></section>
-  <section><h2>Nowa transakcja</h2><form onSubmit={submit}>
-   <Sel l="Rodzaj" name="type" o={TYPES}/><Sel l="Konto" name="acc" o={obj(ACC)}/><In l="Data" name="date" type="date" required defaultValue={today()} max={today()}/>
-   <In l="Kod (np. CDR.WA, EDO1236)" name="sym" list="s"/><datalist id="s">{Object.keys(db.assets).map(k=><option key={k}>{k}</option>)}</datalist>
-   <In l="Ilość (gotówka: kwota)" name="qty" type="number" step="any" min="0" required/><In l="Cena (gotówka: 1)" name="price" type="number" step="any" min="0" required/><In l="Prowizja" name="fee" type="number" step="any" defaultValue="0"/><Sel l="Waluta" name="cur" o={obj(['PLN','EUR','USD'])}/>
-   <details><summary>Nowe aktywo</summary><Sel l="Klasa" name="cls" o={obj(CLS.filter(c=>c!=='Gotówka'))}/><Sel l="Jednostka metalu" name="unit" o={{g:'gramy',oz:'uncje'}}/><In l="Obligacja: % w 1. okresie" name="r1" type="number" step="any" defaultValue="5"/><In l="Obligacja: marża %" name="margin" type="number" step="any" defaultValue="1.5"/></details>
-   <button className="on">Dodaj transakcję</button></form>
-   <details><summary>Historia ({tx.length})</summary>{[...tx].reverse().map(t=><p key={t.id}>{t.date} {t.acc} {TYPES[t.type]} {t.sym} {t.qty} × {t.price} {t.cur} <button onClick={()=>setDb({...db,tx:db.tx.filter(x=>x.id!==t.id)})}>Usuń</button></p>)}</details></section>
-  <section><h2>Ceny i ustawienia</h2>
-   <details><summary>Ręczna edycja cen</summary>{Object.entries(db.assets).filter(([,v])=>v.cls!=='Obligacje').map(([k,v])=><In key={k} l={`${k} (${v.cur}${v.unit?'/'+v.unit:''})`} type="number" step="any" value={v.price} onChange={e=>setDb({...db,assets:{...db.assets,[k]:{...v,price:+e.target.value}}})}/>)}</details>
-   <details><summary>Inflacja i parametry</summary>
-    <form onSubmit={e=>{e.preventDefault();const[m,v]=e.target.elements;setS({cpi:{...db.s.cpi,[m.value]:+v.value}})}}><In l="Miesiąc" type="month" required/><In l="CPI r/r % (GUS)" type="number" step="0.1" required/><button>Zapisz odczyt</button></form>
-    <In l="Stopa referencyjna NBP %" type="number" step="0.25" value={db.s.ref} onChange={e=>setS({ref:+e.target.value})}/>
-    <Sel l="Próg PIT dla IKZE" value={db.s.bracket} onChange={e=>setS({bracket:+e.target.value})} o={{12:'12%',19:'19% liniowy',32:'32%'}}/>
-    {['IKE','IKZE'].map(k=><In key={k} l={`Limit ${k} ${year}`} type="number" value={lim[k]||''} onChange={e=>setS({limits:{...db.s.limits,[year]:{...lim,[k]:+e.target.value}}})}/>)}
-    {[['total','OKI: zwolnienie łączne'],['save','OKI: w tym oszczędności'],['rate','OKI: stawka %']].map(([k,l])=><In key={k} l={l} type="number" step="any" value={db.s.oki[k]} onChange={e=>setS({oki:{...db.s.oki,[k]:+e.target.value}})}/>)}</details>
-   <button onClick={backup}>Pobierz kopię JSON</button><In l="Przywróć kopię" type="file" accept=".json" onChange={restore}/>
-   <button onClick={()=>{setDb({...db,tx:[]});setMsg('Usunięto transakcje.')}}>Wyczyść transakcje</button></section>
+
+  {page==='home'&&<>{picker}
+   <section><small>Wartość inwestycji</small><b className="big">{zl(last.v)}</b><span className={last.v>=paid?'up':'down'}>{zl(last.v-paid)} ({pc(paid?last.v/paid-1:0)}) od wpłat</span></section>
+   <section>{Object.entries(byCur).map(([c,v])=><div className="row" key={c}><span>{c} {num(v/fx(db.s,c))}</span><small>{c==='PLN'?'1,0000':'NBP '+num(db.s.fx[c],4)}</small><strong>{zl(v)}</strong></div>)}<small>Tabela A NBP z {db.s.fxDate||'—'}</small></section>
+   <div className="two"><section><small>Zmiana dzienna</small><strong>{pc(prev.twr?last.twr/prev.twr-1:0)}</strong></section><section><small>Zysk realny</small><strong>{zl(last.v-last.line)}</strong></section></div>
+   <section><h2>Limity {year}</h2>{['IKE','IKZE'].map(k=><F key={k} l={`${k}: ${zl(used(k,year))} z ${zl(db.s.limits[year]?.[k]||0)}`}><progress value={used(k,year)} max={db.s.limits[year]?.[k]||1}/></F>)}</section></>}
+
+  {page==='add'&&<><div className="main-seg"><Seg o={{tx:'⇄ Transakcja',port:'＋ Portfel'}} v={mode} set={setMode}/></div>
+   {mode==='port'?<form onSubmit={addPort}><In l="Nazwa portfela" name="name" required/><In l="Data utworzenia" name="created" type="date" defaultValue={today()} required/><Sel l="Typ portfela" name="type" o={TYPES}/><button className="cta">Utwórz portfel</button></form>
+   :<form onSubmit={addTx}><Sel l="Rodzaj" o={OPS} value={op} onChange={e=>setOp(e.target.value)}/><Sel l="Portfel" name="acc" o={names}/>
+    {op!=='DEPOSIT'&&op!=='DIVIDEND'&&<><In l="Szukaj: nazwa lub ticker" name="sym" list="syms" autoComplete="off"/><datalist id="syms">{Object.keys(db.assets).map(k=><option key={k} value={k}/>)}</datalist></>}
+    <div className="two"><In l="Data" name="date" type="date" defaultValue={today()} max={today()} required/><Sel l="Waluta" name="cur" o={['PLN','EUR','USD']}/><In l={op==='DEPOSIT'||op==='DIVIDEND'?'Kwota':'Ilość'} name="qty" type="number" step="any"/>{op!=='DEPOSIT'&&op!=='DIVIDEND'&&<In l="Cena" name="price" type="number" step="any"/>}<In l="Prowizja" name="fee" type="number" step="any" defaultValue="0"/></div>
+    {op==='BUY'&&<label className="check"><input type="checkbox" name="fund"/>Zapisz też wpłatę na ten zakup (liczy się do limitu)</label>}
+    <details><summary>Nowy walor</summary><Sel l="Klasa" name="cls" o={CLS}/><In l="Obligacja: % w 1. okresie" name="r1" type="number" step="any" defaultValue="5"/><In l="Obligacja: marża %" name="margin" type="number" step="any" defaultValue="1.5"/><small>Metale wpisuj w uncjach.</small></details>
+    <button className="cta">Dodaj transakcję</button></form>}</>}
+
+  {page==='str'&&<>{picker}
+   <section><R height={180}><PieChart><Pie data={Object.entries(byCls).filter(x=>x[1]>0).map(([name,value])=>({name,value}))} dataKey="value" innerRadius={50} outerRadius={80}>{COL.map(c=><Cell key={c} fill={c}/>)}</Pie><Tooltip formatter={zl}/></PieChart></R>{Object.entries(byCls).map(([k,v],i)=><div className="row" key={k}><span><i style={{background:COL[i]}}/>{k}</span><strong>{num(last.v?v/last.v*100:0,1)}%</strong></div>)}</section>
+   {now.items.map(i=>{const a=db.assets[i.sym];return<section key={i.acc+i.sym+i.v}><div className="row"><strong>{i.sym} · {i.acc}</strong><strong>{zl(i.v)}</strong></div>{a&&<div className="row"><small>Ilość {num(i.q,i.q%1?4:0)}</small>{a.cls!=='Obligacje'&&<small>Kurs {num(a.price)} {a.cur}</small>}<small>Udział {num(last.v?i.v/last.v*100:0,1)}%</small></div>}</section>})}</>}
+
+  {page==='chart'&&<>{picker}
+   <Seg o={{7:'1T',14:'2T',30:'1M',60:'2M',90:'3M',180:'6M',365:'12M',730:'24M'}} v={days} set={k=>setDays(+k)}/>
+   <In l="Dowolna liczba dni" type="number" min="1" value={days} onChange={e=>setDays(+e.target.value)}/>
+   <section><R height={300}><LineChart data={win}><CartesianGrid stroke="#8884"/><XAxis dataKey="d" minTickGap={40} fontSize={11}/><YAxis width={52} fontSize={11} domain={['auto','auto']} tickFormatter={v=>num(v/1000,0)+' tys.'}/><Tooltip formatter={zl} contentStyle={{background:'var(--card)'}}/><Line name="Portfel" dataKey="v" stroke="var(--up)" strokeWidth={1.3} dot={false}/>{infl&&<Line name="Wpłaty + inflacja" dataKey="line" stroke="var(--down)" strokeWidth={1.3} strokeDasharray="5 3" dot={false}/>}</LineChart></R>
+    <label className="check"><input type="checkbox" checked={infl} onChange={e=>setInfl(e.target.checked)}/>Inflacja</label></section></>}
+
+  {page==='set'&&<><section><h2>Wygląd</h2><Seg o={{brown:'Brąz i złoto',neon:'Neonowy granat',biz:'Biznesowy'}} v={db.theme} set={theme=>setDb({...db,theme})}/></section>
+   <section><h2>Dane</h2><button onClick={reload}>⟳ Odśwież dane</button><small>Kursy i złoto: NBP. Krypto: CoinGecko. Akcje: Yahoo przez GitHub Actions. Inflacja: odczyty wpisane poniżej.</small>
+    <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.target);setDb({...db,s:{...db.s,cpi:{...db.s.cpi,[f.get('m')]:+f.get('c')}}});setMsg('Zapisano odczyt.')}}><div className="two"><In l="Miesiąc" name="m" type="month" required/><In l="CPI r/r %" name="c" type="number" step="0.1" required/></div><button>Zapisz odczyt</button></form></section>
+   <section><h2>Kopia zapasowa</h2><button onClick={backup}>Pobierz (bez szyfrowania)</button><In l="Przywróć" type="file" accept=".json" onChange={restore}/><button onClick={()=>confirm('Usunąć wszystkie transakcje?')&&setDb({...db,tx:[]})}>Usuń przykładowe i własne transakcje</button></section></>}
+
+  {page==='more'&&<section><h2>Historia ({tx.length})</h2>{picker}{[...tx].reverse().map(t=><div className="row" key={t.id}><small>{t.date} · {t.acc} · {OPS[t.type]} {t.sym} {num(t.qty,t.qty%1?4:0)} {t.cur}</small><button aria-label="Usuń" onClick={()=>confirm('Usunąć transakcję?')&&setDb({...db,tx:db.tx.filter(x=>x.id!==t.id)})}>×</button></div>)}</section>}
+
+  <nav className="bar">{[['home','Pulpit'],['add','Dodaj'],['str','Struktura'],['more','Historia']].map(([k,l])=><Ico key={k} k={k} label={l} page={page} go={go}/>)}</nav>
  </main>}

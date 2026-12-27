@@ -64,7 +64,7 @@ export function series(db,tx){
 export async function refresh(db){
  const s=structuredClone(db),err=[],get=async u=>{const r=await fetch(u);if(!r.ok)throw 0;return r.json()};
  const set=(sym,price)=>{const a=s.assets[sym];a.hist[today()]=a.price=+price.toFixed(4)};
- try{const[t]=await get('https://api.nbp.pl/api/exchangerates/tables/A/?format=json');t.rates.forEach(r=>{if(s.s.fx[r.code])s.s.fx[r.code]=r.mid})}catch{err.push('NBP kursy')}
+ try{const[t]=await get('https://api.nbp.pl/api/exchangerates/tables/A/?format=json');s.s.fxDate=t.effectiveDate;t.rates.forEach(r=>{if(s.s.fx[r.code])s.s.fx[r.code]=r.mid})}catch{err.push('NBP kursy')}
  const ids={BTC:'bitcoin',ETH:'ethereum',USDT:'tether',BNB:'binancecoin',SOL:'solana'};
  try{const j=await get('https://api.coingecko.com/api/v3/simple/price?vs_currencies=usd&ids='+Object.values(ids));for(const k in ids)if(s.assets[k])set(k,j[ids[k]].usd)}catch{err.push('CoinGecko')}
  for(const[sym,a]of Object.entries(s.assets)){
@@ -85,6 +85,6 @@ export function demo(){
  let id=0;const tx=[];const T=(acc,n,type,sym,qty,price,cur='PLN')=>tx.push({id:++id,acc,date:ago(n),type,sym,qty,price,fee:0,cur});
  const B=(acc,n,sym,qty,cur='PLN')=>{const a=assets[sym],p=a.hist[ago(Math.ceil(n/20)*20)]||100;T(acc,n,'DEPOSIT',null,Math.round(qty*p),1,cur);T(acc,n,'BUY',sym,qty,p,cur)};
  B('IKE',740,'VWCE.DE',20,'EUR');B('IKE',500,'CDR.WA',40);B('IKE',300,'PKO.WA',100);B('IKZE',700,'ING-GS',40);B('IKZE',340,'EDO0135',60);B('Maklerskie',600,'XAU',20);B('Maklerskie',400,'BTC',.03,'USD');B('IKE',100,'VWCE.DE',8,'EUR');
- return{assets,tx,s:{fx:{EUR:4.25,USD:3.65},ref:3.75,bracket:12,oki:{total:100000,save:25000,rate:.85},
-  limits:{2026:{IKE:28260,IKZE:11304},2027:{IKE:30099,IKZE:12039.6}},
+ return{assets,tx,s:{fx:{EUR:4.4388,USD:4.1542},fxDate:'2026-12-23',ref:3.75,bracket:12,oki:{total:100000,save:25000,rate:.85},
+  limits:{2024:{IKE:23472,IKZE:9388.8},2025:{IKE:26019,IKZE:10407.6},2026:{IKE:28260,IKZE:11304},2027:{IKE:30099,IKZE:12039.6}},
   cpi:{'2024-10':5,'2025-01':4.9,'2025-04':4.3,'2025-07':3.1,'2025-10':2.8,'2026-01':2.4,'2026-04':3.2,'2026-07':3.1,'2026-10':3.5,'2026-11':3.1}}}}
