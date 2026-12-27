@@ -5,6 +5,7 @@ const OZ=31.1034768;
 export const TERM={OTS:3,ROR:12,DOR:24,TOS:36,COI:48,ROS:72,EDO:120,ROD:144};
 
 // indeks cen dzień po dniu z odczytów r/r (schodkowo w obrębie miesiąca)
+export const term=s=>/^[A-Z]{3}\d{4}$/.test(s||'')?TERM[s.slice(0,3)]:undefined;
 export function cpiIndex(cpi,from,to){
  const keys=Object.keys(cpi).sort(),out={};let i=1;
  for(let d=from;d<=to;d=add(d,1)){const k=keys.filter(k=>k<=d.slice(0,7)).pop()||keys[0];out[d]=i;i*=Math.pow(1+cpi[k]/100,1/365)}
@@ -37,13 +38,13 @@ export const fx=(s,c)=>c==='PLN'?1:s.fx[c];
 export function snapshot(db,tx,d){
  const cash={},pos={};let flow=0;
  for(const t of tx){if(t.date>d)continue;
-  const g=t.qty*t.price,ck=t.acc+'|'+t.cur,pk=t.acc+'|'+t.sym+(TERM[t.sym?.slice(0,3)]?'|'+t.date:'');
+  const g=t.qty*t.price,ck=t.acc+'|'+t.cur,pk=t.acc+'|'+t.sym+(term(t.sym)?'|'+t.date:'');
   const c=v=>cash[ck]=(cash[ck]||0)+v;
   if(t.type==='DEPOSIT'){c(g-t.fee);if(t.date===d)flow+=g*fx(db.s,t.cur)}
   else if(t.type==='DIVIDEND')c(g-t.fee);
   else{const buy=t.type==='BUY';c((buy?-g:g)-t.fee);
    if(!pos[pk])pos[pk]={acc:t.acc,sym:t.sym,q:0,date:t.date};
-   if(!buy&&TERM[t.sym.slice(0,3)]){let left=t.qty;Object.values(pos).filter(p=>p.sym===t.sym&&p.acc===t.acc).forEach(p=>{const x=Math.min(left,p.q);p.q-=x;left-=x})}
+   if(!buy&&term(t.sym)){let left=t.qty;Object.values(pos).filter(p=>p.sym===t.sym&&p.acc===t.acc).forEach(p=>{const x=Math.min(left,p.q);p.q-=x;left-=x})}
    else pos[pk].q+=buy?t.qty:-t.qty}}
  const items=[];
  Object.values(pos).forEach(p=>{const a=db.assets[p.sym];if(!a||p.q<=0)return;
@@ -83,7 +84,7 @@ export function demo(){
   XAU:A('Metale','PLN',500,.65,{unit:'g'}),XAG:A('Metale','PLN',7,.6,{unit:'g',yahoo:'SI=F'}),XPT:A('Metale','PLN',5000,.7,{unit:'oz',yahoo:'PL=F'}),
   EDO0135:{cls:'Obligacje',cur:'PLN',price:100,hist:{},r1:6.5,margin:2}};
  let id=0;const tx=[];const T=(acc,n,type,sym,qty,price,cur='PLN')=>tx.push({id:++id,acc,date:ago(n),type,sym,qty,price,fee:0,cur});
- const B=(acc,n,sym,qty,cur='PLN')=>{const a=assets[sym],p=a.hist[ago(Math.ceil(n/20)*20)]||100;T(acc,n,'DEPOSIT',null,Math.round(qty*p),1,cur);T(acc,n,'BUY',sym,qty,p,cur)};
+ const B=(acc,n,sym,qty,cur='PLN')=>{const a=assets[sym],p=a.hist[ago(Math.ceil(n/20)*20)]||100;T(acc,n,'DEPOSIT',null,Math.ceil(qty*p),1,cur);T(acc,n,'BUY',sym,qty,p,cur)};
  B('IKE',740,'VWCE.DE',20,'EUR');B('IKE',500,'CDR.WA',40);B('IKE',300,'PKO.WA',100);B('IKZE',700,'ING-GS',40);B('IKZE',340,'EDO0135',60);B('Maklerskie',600,'XAU',20);B('Maklerskie',400,'BTC',.03,'USD');B('IKE',100,'VWCE.DE',8,'EUR');
  return{assets,tx,s:{fx:{EUR:4.4388,USD:4.1542},fxDate:'2026-12-23',ref:3.75,bracket:12,oki:{total:100000,save:25000,rate:.85},
   limits:{2024:{IKE:23472,IKZE:9388.8},2025:{IKE:26019,IKZE:10407.6},2026:{IKE:28260,IKZE:11304},2027:{IKE:30099,IKZE:12039.6}},
